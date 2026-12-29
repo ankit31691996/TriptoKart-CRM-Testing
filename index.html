@@ -2881,7 +2881,7 @@ function section(k){if(k==='hotels'&&$('days'))renderDays();if(k==='hotels'&&$('
 if(k==='days'){renderDays();return}
 if(['days','why'].includes(k)){$(k).className=k==='why'?'fields':'';$(k).innerHTML=rows.map((r,i)=>`<div class="row ${k==='why'?'benefit':'fields'}"><b>${k==='days'?'Day':'Card'} ${i+1}${k==='days'?'<small class=daydate>'+dayDate(i)+'</small>':''}</b>${r.slice(0,k==="days"?3:2).map((v,j)=>{let attr=`oninput="trip.${k}[${i}][${j}]=this.value;save()"`;return `<label>${(k==='days'?['City','Highlight','Notes']:['Title','Detail'])[j]}${j===2?`<select aria-label="Notes format" onchange="trip.days[${i}][3]=this.value;save()">${opts(['Paragraph','Pointers'],r[3])}</select><textarea rows=4 placeholder="One point per line for pointers" ${attr}>${esc(v)}</textarea>`:`<input ${k==='days'&&j===0?'data-find="city"':''} ${attr} value="${esc(v)}">`}</label>`}).join('')}${del(i)}</div>`).join('')||'<p>Nothing added yet. Use the add button above.</p>';return}
 let h=k==='hotels',c=h?hotelCols:flightCols.slice(0,2)
-$(k).innerHTML=`<form class="fields my-4">${(h?['City','Hotel name','Room category','Meal plan']:['Airline','Departure airport','Arrival airport','Cost']).map(x=>`<label>${x}<input required name=f ${x.includes("airport")?'data-find="airport" placeholder="Code or city"':x==="City"?'data-find="city"':x==="Airline"?'data-find="airline" placeholder="Search airline"':x==="Meal plan"?'data-find="meal" placeholder="Choose meal plan"':"" } ${x==='Cost'?'type=number min=0 max=999999999999 step=0.01':''}></label>`).join('')}<button class=soft>Add ${h?'hotel':'flight'}</button></form><div class=scroll><table><thead><tr>${c.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map((r,i)=>'<tr>'+r.slice(0,h?4:2).map((v,j)=>'<td>'+esc(!h&&j===2?money(v):v)+(j===(h?3:1)?(h?hotelButton(i):'')+del(i):'')+'</td>').join('')+'</tr>').join('')}</tbody></table>${rows.length?'':'<p class="my-4">No '+k+' saved yet.</p>'}</div>`
+$(k).innerHTML=`<form class="fields my-4">${(h?['City','Hotel name','Room category','Meal plan']:['Airline','Departure airport','Arrival airport','Cost']).map(x=>`<label>${x}<input required name=f ${x.includes("airport")?'data-find="airport" placeholder="Code or city"':x==="City"?'data-find="city"':x==="Airline"?'data-find="airline" autocomplete="off" enterkeyhint="done" placeholder="Search airline or code"':x==="Meal plan"?'data-find="meal" placeholder="Choose meal plan"':"" } ${x==='Cost'?'type=number min=0 max=999999999999 step=0.01':''}></label>`).join('')}<button class=soft>Add ${h?'hotel':'flight'}</button></form><div class=scroll><table><thead><tr>${c.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map((r,i)=>'<tr>'+r.slice(0,h?4:2).map((v,j)=>'<td>'+esc(!h&&j===2?money(v):v)+(j===(h?3:1)?(h?hotelButton(i):'')+del(i):'')+'</td>').join('')+'</tr>').join('')}</tbody></table>${rows.length?'':'<p class="my-4">No '+k+' saved yet.</p>'}</div>`
 $(k).querySelector('form').onsubmit=e=>{e.preventDefault();let vals=new FormData(e.target).getAll('f');if(!h){if(active.flightStatus==='Not required')return msg('Open the lead name and change Flight status first.');let [a,b]=vals.slice(1,3).map(x=>x.trim().slice(0,3).toUpperCase());if(!airports[a]||!airports[b]||a===b||vals.slice(1,3).some((x,i)=>![ [a,b][i],airports[[a,b][i]].toUpperCase()].includes(x.trim().toUpperCase())))return msg('Select two different airports by IATA code');vals=[vals[0],a+' - '+b,vals[3]]}add(k,vals)}}
 async function exportPDF(preview=false,asFile=false){
  if(!window.jspdf?.jsPDF.API.autoTable)return msg('PDF libraries unavailable. Reopen the app.')
@@ -3131,6 +3131,7 @@ let focused,chosen=-1,result=[]
 function closeList(){$('finder').hidden=true;focused=null;chosen=-1}
 function findOptions(input,all=false){
  const kind=input.dataset.find,items=choices[kind],term=all?'':fold(input.value.trim()),box=$('finder')
+ const airline=kind==='airline'
  focused=input;chosen=-1
  let idx=indexLists[kind]??=items.map(fold)
  let exact=[],other=[]
@@ -3139,25 +3140,43 @@ function findOptions(input,all=false){
  else if(other.length<40&&idx[i].includes(term))other.push(items[i])
  }
  result=exact.concat(other).slice(0,40)
+ if(airline&&term){
+ const codes={'6e':'IndiGo',ai:'Air India',ix:'Air India Express',qp:'Akasa Air',sg:'SpiceJet',ek:'Emirates',ey:'Etihad Airways',qr:'Qatar Airways',sq:'Singapore Airlines',fz:'flydubai'}
+ const best=Object.hasOwn(codes,term)?codes[term]:items[idx.indexOf(term)]
+ if(best)result=[best,...result.filter(x=>x!==best)].slice(0,40)
+ if(result.length)chosen=0
+ }
  box.innerHTML=result.map((x,i)=>'<button role=option type=button tabindex=-1 data-index='+i+'>'+esc(x)+'</button>').join('')||'<p class=p-3>'+(kind!=='airport'?'Custom entry · keep typing':'No airport found. Try another city or IATA code.')+'</p>'
+ if(chosen===0)box.children[0].className='chosen'
+ positionFinder(input);box.hidden=false;box.scrollTop=0
+}
+function positionFinder(input){
+ const box=$('finder')
  const rect=input.getBoundingClientRect(),w=Math.min(innerWidth-18,Math.max(330,rect.width)),below=innerHeight-rect.bottom
  Object.assign(box.style,{width:w+'px',left:Math.max(8,Math.min(rect.left,innerWidth-w-8))+'px',top:below>=240||rect.top<below?rect.bottom+'px':'auto',bottom:below>=240||rect.top<below?'auto':innerHeight-rect.top+'px',maxHeight:Math.min(245,Math.max(rect.top,below)-8)+'px'})
- box.hidden=false;box.scrollTop=0
 }
 function chooseAt(i){let input=focused,v=result[i];if(!v||!input)return;input.value=input.dataset.find==='city'?v.split(', ')[0]:v;input.dispatchEvent(new Event('input',{bubbles:true}));closeList();input.blur()}
 $('finder').onmousedown=e=>e.preventDefault()
 $('finder').onclick=e=>{if(e.target.dataset.index!=null)chooseAt(+e.target.dataset.index)}
 for(let event of ['focusin','input','click'])document.addEventListener(event,e=>{
- if(e.target.dataset?.find)findOptions(e.target,event!=='input')
+ if(e.target.dataset?.find)findOptions(e.target,event!=='input'&&e.target.dataset.find!=='airline')
  else if(!$('finder').contains(e.target))closeList()
 })
 document.addEventListener('keydown',e=>{
- if(!focused)return
+ if(!focused||e.isComposing)return
  if(e.key==='Escape'||e.key==='Tab')closeList()
  else if(['ArrowDown','ArrowUp'].includes(e.key)&&result.length){e.preventDefault();chosen=Math.max(0,Math.min(chosen+(e.key==='ArrowDown'?1:-1),result.length-1));for(let b of $('finder').children)b.className=+b.dataset.index===chosen?'chosen':'';$('finder').children[chosen].scrollIntoView({block:'nearest'})}
  else if(e.key==='Enter'&&chosen>=0){e.preventDefault();chooseAt(chosen)}
 })
-window.addEventListener('resize',closeList);window.addEventListener('scroll',()=>{if(focused){let r=focused.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)closeList();else findOptions(focused)}})
+function repositionFinder(){
+ if(!focused)return
+ const r=focused.getBoundingClientRect()
+ if(!focused.isConnected||r.bottom<0||r.top>innerHeight)closeList()
+ else positionFinder(focused)
+}
+window.addEventListener('resize',repositionFinder)
+window.addEventListener('scroll',repositionFinder)
+document.addEventListener('pointerdown',e=>{if(focused&&e.target!==focused&&!$('finder').contains(e.target))closeList()},true)
 function ageFields(){
  trip.ages??=[]
  let n=Math.min(9999,Math.max(0,Math.floor(+trip.children)))
