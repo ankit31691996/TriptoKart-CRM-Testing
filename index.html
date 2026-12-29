@@ -9,7 +9,7 @@ body{background:#f4f7fa}.wrap{max-width:1460px}header .wrap{padding-block:12px}n
 @media(max-width:800px){.panels{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,1fr);gap:8px}.tiles button{padding:12px}.calendarGrid button{min-height:50px;padding:3px}.calendarGrid span{font-size:0}.calendarGrid span:before{content:'•';font-size:15px}nav.bar{gap:16px}.task{gap:7px}.task .avatar{display:none}.task button{font-size:11px;padding:7px}.wrap{padding-inline:3%}}
 </style><style>
 #finder{position:fixed;z-index:200;background:white;box-shadow:0 8px 26px #13344730;border:1px solid #c8dfdd;border-radius:10px;overflow:auto;max-height:245px}
-#finder button{display:block;text-align:left;width:100%;border:0;font-weight:500}
+input[aria-invalid="true"]{outline:2px solid #b42318}#finder button{display:block;text-align:left;width:100%;border:0;font-weight:500}
 #finder button:hover,#finder .chosen{background:#dbf4ef}
 [data-find]{padding-right:25px;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2300796f' fill='none'/%3E%3C/svg%3E") no-repeat right 9px center}
 #days .row{grid-template-columns:100px 1fr 1.2fr 2fr 78px;align-items:start}
@@ -2808,7 +2808,7 @@ function edit(id){if(opsOnly())return restricted();let l=visible().find(x=>x.id=
 pop(l?'Lead details':'Add lead',`<form id=entry><fieldset class="fields mt-4" ${(admin||l)?'':'disabled'}>${cols.map((c,i)=>{let o={5:sources,6:allowedStages(a[6]),10:admin?people:[a[10]]}[i];return `<label>${c}${o?`<select name=f>${opts(o,a[i])}</select>`:i===11?`<textarea name=f>${esc(a[i])}</textarea>`:`<input name=f type=${({1:'tel',2:'email',7:'date',8:'number',9:'number'})[i]||'text'} min=${i===8?1:0} value="${esc(a[i])}" ${[0,1,8,9].includes(i)?'required':''}>`}</label>`}).join('')}</fieldset>${(admin||l)?'<button class="primary mt-4">Save lead</button>':''}</form>`)
 const target=l||{id:uid(),a};let stageInput=$('entry').querySelectorAll('[name=f]')[6]
  bindHandoff($('entry'),target,stageInput)
- $('entry').onsubmit=async e=>{e.preventDefault();if(!admin&&!l)return;let a=new FormData(e.target).getAll('f').map(v=>v.trim());if(!a[0]||!phone(a[1]))return msg('Enter a name and phone number');if(db.some(x=>x!==l&&phone(x.a[1])===phone(a[1])))return msg('Phone already exists');if(!allowedStages(l?.a[6]).includes(a[6]))return restricted();if(!admin)a[10]=l.a[10]
+ $('entry').onsubmit=async e=>{e.preventDefault();if(!admin&&!l)return;let a=new FormData(e.target).getAll('f').map(v=>v.trim());if(!a[0])return msg('Enter a name');if(!validLeadPhone(a[1])){e.target.querySelector('input[type=tel]').focus();return msg('Enter a 10-digit Indian mobile number starting with 6–9 or an international number with country code (+).')};if(db.some(x=>x!==l&&phone(x.a[1])===phone(a[1])))return msg('Phone already exists');if(!allowedStages(l?.a[6]).includes(a[6]))return restricted();if(!admin)a[10]=l.a[10]
  let proof=await readHandoff(target,a[6]);if(proof===false)return
  let snapshot=JSON.stringify(db)
  if(l&&l.a[10]!==a[10]&&l.trip)l.trip.expert={}
@@ -2821,6 +2821,19 @@ window.warnCDN=()=>msg('Tailwind CDN unavailable. Using bundled styles.')
 if(window.cssFailed)warnCDN()
 if(!window.XLSX||!window.jspdf?.jsPDF.API.autoTable)msg('An import or PDF library is unavailable.')
 $('view').addEventListener('change',e=>{if(e.target.matches('section.box input:not([name]):not(#travellerName), section.box textarea,section.box select'))storageOK&&msg('Itinerary saved')})
+function validLeadPhone(raw){
+ const s=String(raw).trim()
+ if(!/^\+?[\d ()-]+$/.test(s))return false
+ const digits=s.replace(/\D/g,'')
+ // Reserved test numbers used by this public demo and its sample spreadsheet.
+ if(/^00000000(?:0[1-9]|99)$/.test(digits))return true
+ if(/^(?:\+|00)/.test(s)){
+   const full=s.startsWith('+')?digits:digits.slice(2)
+   if(!full.startsWith('91'))return /^[1-9]\d{7,14}$/.test(full)
+   return /^91[6-9]\d{9}$/.test(full)
+ }
+ return /^[6-9]\d{9}$/.test(phone(s))
+}
 function phone(s){return String(s).replace(/\D/g,'').replace(/^(?:0091|91|0)(?=\d{10}$)/,'')}
 function dateValue(s){
  if(!s)return ''
@@ -2848,6 +2861,7 @@ async function importRows(f){
  a[1]||=d.phone||'';a[2]||=d.email||'';a[3]||=d.location||'';a[5]||=d.source||'';a[8]||='2';a[9]||='0'
  let number=phone(a[1])
  if(!a[0]||!number){skip('Missing name or phone');continue}
+ if(!validLeadPhone(a[1])){skip('Invalid mobile number');continue}
  if(seen.has(number)){skip('Duplicate phone');continue}
  a[7]=dateValue(a[7])
  if(a[7]===null){skip('Invalid date');continue}
@@ -2863,7 +2877,18 @@ async function importRows(f){
 }
 let trip
 const hotelCols=['City','Hotel','Room','Meal'],flightCols=['Airline','Route','Cost'],money=n=>trip.currency+' '+Number(n).toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:2}),air=()=>trip.flights.reduce((s,r)=>s+Math.round(r[2]*100),0)/100,total=()=>Math.round(trip.price*100)/100+air()
-function field(label,k,type='text'){let v=esc(trip[k]),attr=`oninput="if(!operations&&confirmed(active)&&['destination','startDate'].includes('${k}')||moneyLocked()&&['price','currency'].includes('${k}')){this.value=trip['${k}'];return}trip['${k}']=this.value;save();prices();updateDates();if(this.id==='childCount')ageFields()"`;return `<label>${label}${type==='area'?`<textarea ${attr}>${v}</textarea>`:type==='select'?`<select ${attr}>${opts(['INR','USD','AED','EUR','GBP','THB','SGD'],v)}</select>`:`<input ${k==='destination'?'data-find="city"':k==='children'?'id="childCount"':''} type=${type} min=${k==='adults'?1:0} max=${k==='price'?999999999999:k==='startDate'?'9999-12-31':9999} step=${k==='price'?0.01:1} value="${v}" ${attr}>`}</label>`}
+function checkQuoteNumber(el,key){
+ if(el.validity.valid){el.removeAttribute('aria-invalid');return true}
+ el.setAttribute('aria-invalid','true')
+ return false
+}
+function restoreQuoteNumber(el,key){
+ if(checkQuoteNumber(el,key))return
+ el.value=trip[key]
+ checkQuoteNumber(el,key)
+ msg(({price:'Price must be zero or more with up to two decimal places.',adults:'Enter at least one adult in whole numbers.',children:'Enter zero or more children in whole numbers.'})[key]+' Invalid entry not saved.')
+}
+function field(label,k,type='text'){let v=esc(trip[k]),attr=`oninput="if(!operations&&confirmed(active)&&['destination','startDate'].includes('${k}')||moneyLocked()&&['price','currency'].includes('${k}')){this.value=trip['${k}'];return}if(this.type==='number'&&!checkQuoteNumber(this,'${k}'))return;trip['${k}']=this.value;save();prices();updateDates();if(this.id==='childCount')ageFields()"`;return `<label>${label}${type==='area'?`<textarea ${attr}>${v}</textarea>`:type==='select'?`<select ${attr}>${opts(['INR','USD','AED','EUR','GBP','THB','SGD'],v)}</select>`:`<input ${k==='destination'?'data-find="city"':k==='children'?'id="childCount"':''} type=${type} ${type==='number'?`required onblur="restoreQuoteNumber(this,'${k}')"`:''} min=${k==='adults'?1:0} max=${k==='price'?999999999999:k==='startDate'?'9999-12-31':9999} step=${k==='price'?0.01:1} value="${v}" ${attr}>`}</label>`}
 function dayDate(i){if(!trip.startDate)return '';let date=new Date(trip.startDate+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+i);return date.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}
 function updateDates(){document.querySelectorAll('.daydate').forEach((el,i)=>el.textContent=dayDate(i))}
 function prices(){document.querySelectorAll('#flights [data-flight-cost]').forEach((cell,i)=>{if(trip.flights[i])cell.textContent=money(trip.flights[i][2])});$('air').textContent=money(air());$('sum').textContent=money(total())}
@@ -2881,8 +2906,8 @@ function section(k){if(k==='hotels'&&$('days'))renderDays();if(k==='hotels'&&$('
 if(k==='days'){renderDays();return}
 if(['days','why'].includes(k)){$(k).className=k==='why'?'fields':'';$(k).innerHTML=rows.map((r,i)=>`<div class="row ${k==='why'?'benefit':'fields'}"><b>${k==='days'?'Day':'Card'} ${i+1}${k==='days'?'<small class=daydate>'+dayDate(i)+'</small>':''}</b>${r.slice(0,k==="days"?3:2).map((v,j)=>{let attr=`oninput="trip.${k}[${i}][${j}]=this.value;save()"`;return `<label>${(k==='days'?['City','Highlight','Notes']:['Title','Detail'])[j]}${j===2?`<select aria-label="Notes format" onchange="trip.days[${i}][3]=this.value;save()">${opts(['Paragraph','Pointers'],r[3])}</select><textarea rows=4 placeholder="One point per line for pointers" ${attr}>${esc(v)}</textarea>`:`<input ${k==='days'&&j===0?'data-find="city"':''} ${attr} value="${esc(v)}">`}</label>`}).join('')}${del(i)}</div>`).join('')||'<p>Nothing added yet. Use the add button above.</p>';return}
 let h=k==='hotels',c=h?hotelCols:flightCols
-$(k).innerHTML=`<form class="fields my-4">${(h?['City','Hotel name','Room category','Meal plan']:['Airline','Departure airport','Arrival airport','Cost']).map(x=>`<label>${x}<input required name=f ${x.includes("airport")?'data-find="airport" placeholder="Code or city"':x==="City"?'data-find="city"':x==="Airline"?'data-find="airline" autocomplete="off" enterkeyhint="done" placeholder="Search airline or code"':x==="Meal plan"?'data-find="meal" placeholder="Choose meal plan"':"" } ${x==='Cost'?'type=number min=0 max=999999999999 step=0.01':''}></label>`).join('')}<button class=soft>Add ${h?'hotel':'flight'}</button></form><div class=scroll><table><thead><tr>${c.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map((r,i)=>'<tr>'+r.slice(0,h?4:3).map((v,j)=>'<td>'+(!h&&j===2?'<span data-flight-cost>'+esc(money(v))+'</span>':esc(v))+(j===(h?3:2)?(h?hotelButton(i):'')+del(i):'')+'</td>').join('')+'</tr>').join('')}</tbody></table>${rows.length?'':'<p class="my-4">No '+k+' saved yet.</p>'}</div>`
-$(k).querySelector('form').onsubmit=e=>{e.preventDefault();let vals=new FormData(e.target).getAll('f');if(!h){if(active.flightStatus==='Not required')return msg('Open the lead name and change Flight status first.');let [a,b]=vals.slice(1,3).map(x=>x.trim().slice(0,3).toUpperCase());if(!airports[a]||!airports[b]||a===b||vals.slice(1,3).some((x,i)=>![ [a,b][i],airports[[a,b][i]].toUpperCase()].includes(x.trim().toUpperCase())))return msg('Select two different airports by IATA code');vals=[vals[0],a+' - '+b,vals[3]]}add(k,vals)}}
+$(k).innerHTML=`<form class="fields my-4">${(h?['City','Hotel name','Room category','Meal plan']:['Airline','Departure airport','Arrival airport','Cost']).map(x=>`<label>${x}<input required name=f ${x.includes("airport")?'data-find="airport" placeholder="Code or city"':x==="City"?'data-find="city"':x==="Airline"?'pattern=".*\\S.*" title="Enter an airline name" data-find="airline" autocomplete="off" enterkeyhint="done" placeholder="Search airline or code"':x==="Meal plan"?'data-find="meal" placeholder="Choose meal plan"':"" } ${x==='Cost'?'type=number min=0 max=999999999999 step=0.01':''}></label>`).join('')}<button class=soft>Add ${h?'hotel':'flight'}</button></form><div class=scroll><table><thead><tr>${c.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map((r,i)=>'<tr>'+r.slice(0,h?4:3).map((v,j)=>'<td>'+(!h&&j===2?'<span data-flight-cost>'+esc(money(v))+'</span>':esc(v))+(j===(h?3:2)?(h?hotelButton(i):'')+del(i):'')+'</td>').join('')+'</tr>').join('')}</tbody></table>${rows.length?'':'<p class="my-4">No '+k+' saved yet.</p>'}</div>`
+$(k).querySelector('form').onsubmit=e=>{e.preventDefault();let vals=new FormData(e.target).getAll('f');if(!h){vals[0]=vals[0].trim();if(!vals[0])return msg('Enter an airline name');if(active.flightStatus==='Not required')return msg('Open the lead name and change Flight status first.');let [a,b]=vals.slice(1,3).map(x=>x.trim().slice(0,3).toUpperCase());if(!airports[a]||!airports[b]||a===b||vals.slice(1,3).some((x,i)=>![ [a,b][i],airports[[a,b][i]].toUpperCase()].includes(x.trim().toUpperCase())))return msg('Select two different airports by IATA code');vals=[vals[0],a+' - '+b,vals[3]]}add(k,vals)}}
 async function exportPDF(preview=false,asFile=false){
  if(!window.jspdf?.jsPDF.API.autoTable)return msg('PDF libraries unavailable. Reopen the app.')
  if(!visible().includes(active)||active.trip!==trip)return msg('Choose an assigned traveller.')
